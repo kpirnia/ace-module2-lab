@@ -8,6 +8,9 @@ import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
 import fs from 'node:fs/promises'
 
+// @ts-expect-error FIXME due to non-existing type definitions for notevil
+import { eval as safeEval } from 'notevil'
+
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
 import { challenges } from '../data/datacache'
@@ -19,6 +22,32 @@ const entities = new Entities()
 
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
+}
+
+function isSafeExpression (code: string): boolean {
+  if (code.length > 200) {
+    return false
+  }
+
+  const dangerousKeywords = [
+    'process', 'require', 'global', 'exec', 'spawn', 'child_process', 'constructor',
+    'prototype', '__proto__', 'Function', 'eval', 'import', 'fs', 'os', 'mainModule',
+    'this', 'arguments', 'window', 'document', 'while', 'for', 'function', 'class',
+    'Object', 'Reflect', 'Proxy', 'setTimeout', 'setInterval'
+  ]
+
+  const lowerCode = code.toLowerCase()
+  for (const keyword of dangerousKeywords) {
+    if (lowerCode.includes(keyword)) {
+      return false
+    }
+  }
+
+  if (code.includes('=>')) {
+    return false
+  }
+
+  return true
 }
 
 export function getUserProfile () {
@@ -55,10 +84,10 @@ export function getUserProfile () {
       req.app.locals.abused_ssti_bug = true
       const code = username?.substring(2, username.length - 1)
       try {
-        if (!code) {
-          throw new Error('Username is null')
+        if (!code || !isSafeExpression(code)) {
+          throw new Error('Unsafe or null username expression')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
